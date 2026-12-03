@@ -1,4 +1,4 @@
-Final Project: Random Vectors and the Multivariate Gaussian <br>
+Final Project: Detection, Decision, and Estimation <br>
 Seed: 987113652 <br>
 Runtime: <br>
 

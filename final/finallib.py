@@ -99,3 +99,146 @@ def pooled_covariance(x0, x1):
     d0 = x0 - x0.mean(axis=0)
     d1 = x1 - x1.mean(axis=0)
     return (d0.T @ d0 + d1.T @ d1) / (x0.shape[0] + x1.shape[0] - 2)
+
+def quadratic_coefficients(mu0, mu1, cov0, cov1):
+    inv0 = np.linalg.inv(cov0)
+    inv1 = np.linalg.inv(cov1)
+    A = (inv0 - inv1) / 2
+    b = inv1 @ mu1 - inv0 @ mu0
+    c = (mu0 @ inv0 @ mu0 - mu1 @ inv1 @ mu1
+         - np.linalg.slogdet(cov1)[1] + np.linalg.slogdet(cov0)[1]) / 2
+    return A, b, c
+
+
+def log_likelihood_ratio(x, mu0, cov0, mu1, cov1):
+    A, b, c = quadratic_coefficients(mu0, mu1, cov0, cov1)
+    return np.einsum('...i,ij,...j->...', x, A, x) + x @ b + c
+
+
+def linear_discriminant(x, mu0, mu1, cov):
+    w = np.linalg.solve(cov, mu1 - mu0)
+    return (x - (mu0 + mu1) / 2) @ w
+
+
+def estimate_error(scores0, scores1):
+    p0 = np.mean(scores0 > 0)
+    p1 = np.mean(scores1 <= 0)
+    error = (p0 + p1) / 2
+    se = np.sqrt(p0 * (1-p0)/len(scores0) + p1*(1-p1)/len(scores1))/2
+    return error, se
+
+
+
+def estimate_parameters(X0, X1):
+    N0 = len(X0)
+    N1 = len(X1)
+
+    mu0_hat = np.mean(X0, axis=0)
+    mu1_hat = np.mean(X1, axis=0)
+
+    S0 = np.cov(X0, rowvar=False)
+    S1 = np.cov(X1, rowvar=False)
+
+    # Pooled covariance
+    Sigma_hat = (
+        (N0 - 1) * S0 + (N1 - 1) * S1
+    ) / (N0 + N1 - 2)
+
+    return mu0_hat, mu1_hat, Sigma_hat
+
+
+def build_estimated_detector(mu0_hat, mu1_hat, Sigma_hat):
+
+    d = len(mu0_hat)
+
+    # Check whether covariance is singular
+    if np.linalg.matrix_rank(Sigma_hat) < d:
+        return None, None
+
+    w = np.linalg.solve(
+        Sigma_hat, mu1_hat - mu0_hat
+    )
+
+    b = -0.5 * (mu1_hat + mu0_hat) @ w
+
+    return w, b
+
+
+def estimated_test_error(X0_test, X1_test, w, b):
+
+    pred0 = (X0_test @ w + b >= 0).astype(int)
+    pred1 = (X1_test @ w + b >= 0).astype(int)
+
+    error0 = np.mean(pred0 != 0)
+    error1 = np.mean(pred1 != 1)
+
+    return 0.5 * (error0 + error1)
+
+
+def training_size_experiment(
+    N, mu0, mu1, Sigma,
+    X0_test, X1_test, repetitions, rng
+):
+
+    errors = []
+
+    for _ in range(repetitions):
+
+        # Generate independent training data
+        X0_train = rng.multivariate_normal(
+            mu0, Sigma, size=N
+        )
+
+        X1_train = rng.multivariate_normal(
+            mu1, Sigma, size=N
+        )
+
+        # Estimate parameters
+        mu0_hat, mu1_hat, Sigma_hat = (
+            estimate_parameters(X0_train, X1_train)
+        )
+
+        # Build detector
+        w, b = build_estimated_detector(
+            mu0_hat, mu1_hat, Sigma_hat
+        )
+
+        if w is None:
+            continue
+
+        # Evaluate using separate test data
+        error = estimated_test_error(
+            X0_test, X1_test, w, b
+        )
+
+        errors.append(error)
+
+    return np.array(errors)
+
+
+def singularity_experiment(N, d, repetitions, rng):
+
+    mu0 = np.zeros(d)
+    mu1 = np.zeros(d)
+    mu1[0] = 2
+
+    Sigma = np.eye(d)
+
+    singular_count = 0
+
+    for _ in range(repetitions):
+
+        X0 = rng.multivariate_normal(
+            mu0, Sigma, size=N
+        )
+
+        X1 = rng.multivariate_normal(
+            mu1, Sigma, size=N
+        )
+
+        _, _, Sigma_hat = estimate_parameters(X0, X1)
+
+        if np.linalg.matrix_rank(Sigma_hat) < d:
+            singular_count += 1
+
+    return singular_count / repetitions

@@ -1,6 +1,7 @@
 Final Project: Detection, Decision, and Estimation <br>
 Seed: 987113652 <br>
-Runtime: <br>
+Runtime Part 1 + Bonus: 11 seconds <br>
+Runtime Part 2: 3 seconds <br>
 
 Part I Step 1: Completed by David (The likelihood ratio and optimal rule) <br>
 Part I Step 2: Completed by David (The deflection coefficient and error probability) <br>
